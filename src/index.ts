@@ -27,6 +27,7 @@ import {
   defaultFetcher,
 } from "./adapter";
 import type { LogseqBlock } from "./adapter";
+import { DOCK_SEQ_ATTR, dockRulePrefix, framesBefore, neighbourOffset, nextSeq, type DockFrame } from "./dock";
 import { buildEdgeElements, buildEdgeLabels } from "./views/edges";
 import { buildBadges, buildFocusHalo } from "./views/badges";
 import { edgeFocusArg } from "./views/visibility";
@@ -424,6 +425,90 @@ function switchView(viewId: ViewId): void {
 // --- Dock / Full-screen mode ---
 
 
+// --- Docking beside other plugins (src/dock.ts: the shared dock order) ---
+
+/** The room the plugins docked before this one take on the right edge, and how many they are. */
+let dockOffsetPx = 0;
+let dockRank = 0;
+let dockWatch: { stop(): void } | null = null;
+
+function hostContainers(): HTMLElement[] {
+  try {
+    return [...parent.document.querySelectorAll<HTMLElement>(".lsp-iframe-sandbox-container")];
+  } catch {
+    return []; // cross-origin: no neighbours to see
+  }
+}
+
+function dockFrames(): DockFrame[] {
+  return hostContainers().map((el) => {
+    const r = el.getBoundingClientRect();
+    const seq = el.getAttribute(DOCK_SEQ_ATTR);
+    return { pid: el.dataset.pid ?? "", visible: el.classList.contains("visible"), seq: seq === null ? null : Number(seq), left: r.left, right: r.right };
+  });
+}
+
+/** Re-reads what is docked before this canvas; true when the offset or rank changed. */
+function measureDock(pluginId: string): boolean {
+  let viewport: number;
+  try {
+    viewport = parent.innerWidth;
+  } catch {
+    return false; // cross-origin: nothing to measure
+  }
+  const before = framesBefore(dockFrames(), pluginId);
+  const offset = neighbourOffset(before, viewport);
+  const changed = offset !== dockOffsetPx || before.length !== dockRank;
+  dockOffsetPx = offset;
+  dockRank = before.length;
+  return changed;
+}
+
+/** Takes the next place in the dock order and follows the frames before it (show, hide, resize, added). */
+function startDockWatch(pluginId: string): void {
+  if (dockWatch) return;
+  const own = getPluginContainer();
+  if (!own) return;
+  own.setAttribute(DOCK_SEQ_ATTR, String(nextSeq(dockFrames())));
+  const onChange = () => {
+    if (!measureDock(pluginId)) return;
+    injectHostStyles(pluginId);
+    if (logseq.isMainUIVisible && isDocked) setDockedStyle();
+  };
+  const Observer = (parent as unknown as Window & typeof globalThis).MutationObserver;
+  const attrs = new Observer(onChange);
+  const watched = new Set<Element>();
+  const watch = () => {
+    for (const el of hostContainers()) {
+      if (el === own || watched.has(el)) continue;
+      watched.add(el);
+      attrs.observe(el, { attributes: true, attributeFilter: ["class", "style", DOCK_SEQ_ATTR] });
+    }
+  };
+  const added = new Observer(() => (watch(), onChange()));
+  watch();
+  added.observe(parent.document.body, { childList: true });
+  const wrapper = own.parentElement;
+  if (wrapper && wrapper !== parent.document.body) added.observe(wrapper, { childList: true });
+  parent.addEventListener("resize", onChange);
+  dockWatch = {
+    stop: () => {
+      attrs.disconnect();
+      added.disconnect();
+      parent.removeEventListener("resize", onChange);
+    },
+  };
+}
+
+/** Gives the place up: the stamp goes, the offset is forgotten. */
+function stopDockWatch(): void {
+  dockWatch?.stop();
+  dockWatch = null;
+  getPluginContainer()?.removeAttribute(DOCK_SEQ_ATTR);
+  dockOffsetPx = 0;
+  dockRank = 0;
+}
+
 function setDockedStyle(widthOverridePx?: number): void {
   // Both modes share the same fixed strip on the right. The difference is
   // host-side: mirror mode reserves this strip in the app layout via
@@ -437,7 +522,7 @@ function setDockedStyle(widthOverridePx?: number): void {
     position: "fixed",
     zIndex: dockBehavior === "mirror" ? "999" : "11",
     top: "0",
-    right: "0",
+    right: dockOffsetPx ? `${dockOffsetPx}px` : "0",
     left: "auto",
     width,
     height: "100vh",
@@ -446,9 +531,15 @@ function setDockedStyle(widthOverridePx?: number): void {
 }
 
 async function applyDockMode(): Promise<void> {
+  const pluginId = (logseq as { baseInfo?: { id?: string } }).baseInfo?.id ?? "";
   if (isDocked) {
+    startDockWatch(pluginId);
+    measureDock(pluginId);
+    injectHostStyles(pluginId);
     setDockedStyle();
   } else {
+    stopDockWatch();
+    injectHostStyles(pluginId);
     // Full-screen mode
     setContainerStyle({
       position: "fixed",
@@ -491,9 +582,11 @@ function injectHostStyles(pluginId: string, widthOverridePx?: number): void {
   //
   // widthOverridePx is used during a live resize drag; skip the transition so
   // the host follows the pointer 1:1 rather than animating per frame.
-  const width = widthOverridePx !== undefined ? `${widthOverridePx}px` : `${dockWidth}vw`;
+  const own = widthOverridePx !== undefined ? `${widthOverridePx}px` : `${dockWidth}vw`;
+  // The strip is the offset of the plugins docked before this one plus this canvas's own width.
+  const width = dockOffsetPx ? `calc(${dockOffsetPx}px + ${own})` : own;
   const transition = widthOverridePx !== undefined ? "none" : "margin-right 0.2s ease";
-  const hostHas = `body:has(.lsp-iframe-sandbox-container.visible[data-pid="${pluginId}"])`;
+  const hostHas = `${dockRulePrefix(dockRank)} body:has(.lsp-iframe-sandbox-container.visible[data-pid="${pluginId}"])`;
   const sidebarHide =
     dockBehavior === "mirror"
       ? `${hostHas} #app-container-wrapper {
@@ -539,6 +632,7 @@ function injectHostStyles(pluginId: string, widthOverridePx?: number): void {
 }
 
 function hideCanvas(): void {
+  stopDockWatch();
   logseq.hideMainUI({ restoreEditingCursor: true });
   // The host CSS rule's :has() condition stops matching once the iframe loses
   // .visible, so the margin-right on #app-container-wrapper is dropped and the

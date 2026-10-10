@@ -2,6 +2,12 @@
 
 All notable changes to OutlineCanvas are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Docks beside other docked plugins** instead of over them (shared dock order with Planner, `src/dock.ts`): the canvas stamps its container `data-dock-seq`, sits to the left of every visible frame docked before it (or not stamped), reserves their strip plus its own in the host layout and follows them showing, hiding and resizing. Unit tests and typecheck only; not yet seen in the app.
+
 ## [1.3.0] — 2026-08-31
 
 Relationship connectors grow from a fixed pair of kinds into an open vocabulary you define, reach across page boundaries, and get their own control surface on the canvas. 155 unit tests pass; `npm audit` clean.

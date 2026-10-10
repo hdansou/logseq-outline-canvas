@@ -19,6 +19,7 @@ A Logseq DB plugin that renders hierarchical block trees as interactive visual d
   - Tree Chart, Right Tree, Mind Map: recursive (arbitrary depth)
   - Tree Table, Roadmap x2, Fishbone, Treemap: 3-level
 - **Theme**: `src/colors.ts` — light/dark palettes, semantic tokens, theme switching
+- **Dock order**: `src/dock.ts` — the contract shared with Planner (docs/dock-order.md in the Planner repo): `data-dock-seq` stamp on the own container, yields to visible frames stamped lower or unstamped, `right: offset`, margin `offset + width`, `:root`×(rank+1) on the host rule; glue in `index.ts` (`startDockWatch`)
 - **Config**: `src/settings.ts` — plugin settings (defaultView, maxDepth, depthMode, edgeVisibility, relationshipScope, markerTag, customKinds, etc.)
 
 ## Key Patterns

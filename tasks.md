@@ -46,6 +46,8 @@ Ran `/production-readiness` after the relationship-vocabulary work. Baseline gre
 
 ## Completed (unreleased)
 
+- [x] Dock beside other docked plugins (shared dock order, see Planner's docs/dock-order.md): `src/dock.ts` (pure: `framesBefore`, `neighbourOffset`, `nextSeq`, `dockRulePrefix`) + tests, glue in `index.ts` (`startDockWatch` / `stopDockWatch`, `right: <offset>px`, margin `calc(offset + width)`, `:root` × (rank + 1) on the host rule). Unit tests + typecheck + build only: NOT seen in the app (the test instance loads the installed copy). Not done: the drag-resize handle with an offset (its vw maths assumes no offset).
+
 ### Feature: user-defined kinds + Relations popover (2026-08-29)
 Spec: `docs/feature-node-relationship-connectors.md` §15. Sequenced so the registry lands before the surface that exposes it.
 
