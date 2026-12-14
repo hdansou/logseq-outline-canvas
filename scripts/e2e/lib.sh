@@ -11,7 +11,19 @@ pc() { playwright-cli "$@"; }
 
 # Latest snapshot file. Refs regenerate on every UI transition, so re-snapshot
 # before every click rather than reusing a ref from earlier.
-snap() { pc snapshot 2>&1 | tail -1 | sed 's/.*(\(.*\))/\1/'; }
+#
+# playwright-cli 0.1.0 writes the snapshot to a file and prints its path as
+# `[Snapshot](path)`; newer versions (0.1.26, the first with `attach --cdp`)
+# print the snapshot inline. Either way, print a file the callers can grep.
+snap() {
+  local out f
+  out=$(pc snapshot 2>&1)
+  f=$(printf '%s\n' "$out" | tail -1 | sed -n 's/.*\[Snapshot\](\(.*\))$/\1/p')
+  if [[ -n "$f" && -f "$f" ]]; then echo "$f"; return; fi
+  f=$(mktemp "${TMPDIR:-/tmp}/oc-snap.XXXXXX")
+  printf '%s\n' "$out" > "$f"
+  echo "$f"
+}
 
 # Pull a ref out of a snapshot line. Deliberately loose: snapshot lines carry
 # state markers between the label and the ref —
